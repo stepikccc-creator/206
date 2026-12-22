@@ -7,6 +7,7 @@ from night import Night, BED, CLOSET, HALL, WINDOW, ROOM, ORDER, NAMES, PLACES, 
 ROOT=Path(__file__).resolve().parent
 SAVE=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Kavalok'/'options.json'
 W,H=1280,720
+LIGHT_BUTTON=pg.Rect(48,646,250,52)
 WHITE=(237,234,222)
 MUTED=(171,182,183)
 RED=(248,80,54)
@@ -15,7 +16,7 @@ DARK=(8,10,12)
 LEVELS=('Тихая ночь','Обычная ночь','Кошмар')
 TIPS=('Посвети на Димаса, как только он пошевелится.',
       'Когда Дюха распахнёт шкаф, зажми створки до затишья.',
-      'Услышишь стук или дыхание в коридоре — прижми дверь.',
+      'F — фонарик. Если слышишь дыхание, не свети! Зажми дверь.',
       'Когда Саня схватится за подоконник, быстро мигни четыре раза.')
 def clamp(x,a=0,b=1):return min(b,max(a,x))
 def scaled(s,size):return pg.transform.smoothscale(s,size)
@@ -76,7 +77,8 @@ class Audio:
         self.bank={}
         if self.ok:
             pg.mixer.set_num_channels(32)
-            pg.mixer.set_reserved(1)
+            pg.mixer.set_reserved(2)
+            self.effects=[pg.mixer.Channel(i) for i in range(2,32)]
             for path in (ROOT/'sound').glob('*.wav'):
                 self.bank[path.stem]=pg.mixer.Sound(path)
     def volume(self,n):
@@ -88,9 +90,18 @@ class Audio:
         if name:pg.mixer.Channel(0).play(self.bank[name],-1,fade_ms=450)
     def fx(self,name,pan=0,level=1):
         if not self.ok:return
-        ch=pg.mixer.find_channel(True)
+        # Explicit pool: find_channel can return the ambience or breathing channel.
+        ch=next((c for c in self.effects if not c.get_busy()),self.effects[0])
         ch.set_volume(level*(1-max(0,pan)),level*(1+min(0,pan)))
         ch.play(self.bank[name])
+    def breathing(self,level):
+        if not self.ok:return
+        ch=pg.mixer.Channel(1)
+        if not level:
+            if ch.get_busy():ch.stop()
+            return
+        ch.set_volume(level*.78,level)
+        if not ch.get_busy():ch.play(self.bank['breath'],-1,fade_ms=90)
     def paused(self,yes):
         if self.ok:(pg.mixer.pause if yes else pg.mixer.unpause)()
 class Game:
@@ -122,6 +133,7 @@ class Game:
         self.audio.volume(0 if testing else self.cfg['volume'])
         self.art={k:loadpic(k)[0] for k in ('main','side','title','dawn')}
         self.frames=[loadpic(k,2,2) for k in ('bed','closet','hall','window')]
+        self.unlit_hall=self.door_glow()
         self.scare=loadpic('scare',2,2)
         self.closed=loadpic('closed',1,2)
         r=pg.image.load(ROOT/'art'/'run.png').convert_alpha()
@@ -227,6 +239,7 @@ class Game:
         self.audio.fx('low')
     def go(self,where):
         if where==self.place or self.travel>0:return
+        self.n.hall_light=False
         self.held=False
         self.target=where
         self.travel=self.length=(1.24 if where==WINDOW else .76 if ROOM in (where,self.place) else 1.04)
@@ -304,12 +317,22 @@ class Game:
         if self.travel>0 or self.place==ROOM or self.held:return
         self.held=True
         p=self.place
+        if p==HALL:self.n.hall_light=False
         if p==WINDOW:
             self.n.flash()
             self.flash=.175
             self.audio.fx('click')
         elif p==BED:self.audio.fx('click')
         else:self.audio.fx('slam',level=.6)
+    def hall_switch(self):
+        if self.place!=HALL or self.travel or self.held:return
+        self.n.toggle_light()
+        if self.n.result==HALL:self.scare_now()
+        else:self.audio.fx('click',level=.65)
+    def scare_now(self):
+        self.select('scare')
+        self.audio.loop(None)
+        self.audio.fx('fear'+str(self.n.result))
     def event(self,e):
         if e.type==pg.QUIT:self.alive=False
         if e.type==pg.WINDOWFOCUSLOST:
@@ -337,9 +360,12 @@ class Game:
             if key==pg.K_ESCAPE:self.select('pause')
             elif key in (pg.K_BACKSPACE,pg.K_DOWN) or (click and e.button==3):self.back()
             elif key in (pg.K_1,pg.K_2,pg.K_3,pg.K_4):self.go(ORDER[key-pg.K_1])
+            elif key==pg.K_f or (key is not None and getattr(e,'scancode',None)==pg.KSCAN_F):
+                self.hall_switch()
             elif key==pg.K_SPACE:self.press()
             elif click and e.button==1:
                 if pg.Rect(24,18,70,62).collidepoint(self.mouse):self.select('pause')
+                elif self.place==HALL and LIGHT_BUTTON.collidepoint(self.mouse):self.hall_switch()
                 elif self.nav()==ROOM and self.place!=ROOM:self.back()
                 elif self.place==ROOM:
                     if self.nav()!=None:self.go(self.nav())
@@ -386,10 +412,12 @@ class Game:
             if self.travel<self.length*.65<=rem:self.audio.fx('step',.23)
             if self.travel==0:
                 self.place=self.target
-                self.audio.fx('click',level=.66)
-                if self.place in (HALL,CLOSET):self.audio.fx('wood',level=.54)
+                if self.place!=HALL:self.audio.fx('click',level=.66)
+                if self.place in (HALL,CLOSET):self.audio.fx('wood',level=.25 if self.place==HALL else .54)
         n=self.n
         n.tick(dt,self.place if self.held else None)
+        near=self.place==HALL and not self.travel
+        self.audio.breathing((.68 if near else .28) if n.final_stage(HALL) else 0)
         self.cues=[c for c in self.cues if c[1]>n.time]
         for i,sound,caption in n.events:
             pan=(.68,.22,.52,-.72)[i]
@@ -398,7 +426,7 @@ class Game:
                     self.buzz=.45
                     self.audio.fx('static')
                 else:self.audio.fx(('rustle','wood','step','glass')[i],pan,.56)
-            else:self.audio.fx(sound,pan,.9)
+            elif sound:self.audio.fx(sound,pan,.9)
             if caption:
                 self.cues=[c for c in self.cues if c[0]!=i]
                 self.cues.append((i,n.time+2.7,caption))
@@ -409,10 +437,7 @@ class Game:
             self.select('win')
             self.audio.loop(None)
             self.audio.fx('dawn')
-        elif n.result is not None:
-            self.select('scare')
-            self.audio.loop(None)
-            self.audio.fx('fear'+str(n.result))
+        elif n.result is not None:self.scare_now()
     def buttons(self):
         cfg=self.cfg
         values=[str(cfg['volume']*10)+' %',LEVELS[cfg['level']]]+['Вкл.' if cfg[k] else 'Выкл.' for k in ('sub','soft','full')]
@@ -506,6 +531,18 @@ class Game:
             self.buttons()
             paint(s,(0,0,0),1-age*1.6)
 
+    def door_glow(self):
+        # Faint reflected light on the near jamb and handle only, independent of stage.
+        mask=pg.Surface((W,H))
+        for y in range(H):
+            edge=round(1040-y*.066)
+            for dx in range(165):
+                fade=math.exp(-(dx/99)**2-((y-396)/430)**2)
+                mask.set_at((edge+dx,y),tuple(round(v*fade) for v in (67,74,87)))
+        pg.draw.polygon(mask,(58,62,69),[(985,505),(993,498),(1047,497),
+                                         (1049,603),(1024,601),(985,515)])
+        mask.blit(self.frames[HALL][0],(0,0),special_flags=pg.BLEND_RGB_MULT)
+        return mask
     def scene(self,p):
         n,s=self.n,self.s
         if p==ROOM:
@@ -519,6 +556,9 @@ class Game:
                 s.blit(runner,(x-86,218+jitter))
         elif p in (CLOSET,HALL) and (self.held or n.stage[p]<0):
             s.blit(self.closed[p-1],(0,0))
+        elif p==HALL and (not n.hall_light or n.final_stage(HALL)):
+            s.blit(self.unlit_hall,(0,0))
+            return
         else:
             s.blit(self.frames[p][n.stage[p]],(0,0))
         # Torch tracks the mouse, with light falloff outside the cone.
@@ -528,7 +568,9 @@ class Game:
         if p==BED and self.held:x,y=755,345
         if p==WINDOW and self.flash>0:x,y=750,420
         if p==BED and not self.held:paint(s,(0,1,3),.52)
-        s.blit(self.beam,(x-W,y-H),special_flags=pg.BLEND_RGB_MULT)
+        if p==HALL and self.held:
+            paint(s,(0,1,3),.65)
+        else:s.blit(self.beam,(x-W,y-H),special_flags=pg.BLEND_RGB_MULT)
         s.blit(self.edge,(0,0),special_flags=pg.BLEND_RGB_MULT)
         if (p==WINDOW and self.flash>0) or (p==BED and self.held):
             if not self.cfg['soft']:
@@ -541,7 +583,7 @@ class Game:
     def marker(self,i,x,y):
         active=self.nav()==i
         n=self.n
-        warn=self.cfg['sub'] and n.stage[i]==3
+        warn=self.cfg['sub'] and n.final_stage(i)
         color=RED if warn else GOLD if active else WHITE
         radius=18 if active else 15
         pg.draw.circle(self.s,(9,10,12),(x,y),radius+1)
@@ -561,7 +603,7 @@ class Game:
         self.text(n.clock(),1235,49,38,WHITE,'right','mono',1)
         if self.cfg['sub']:
             for j,(i,until,msg) in enumerate(self.cues[-3:][::-1]):
-                self.text(msg,640,45+29*j,21,GOLD if n.stage[i]==3 else WHITE,'center')
+                self.text(msg,640,45+29*j,21,GOLD if n.final_stage(i) else WHITE,'center')
         if p==ROOM:
             self.marker(WINDOW,320,164)
             self.marker(CLOSET,817,259)
@@ -577,6 +619,11 @@ class Game:
             ('Двор тихий','Он слишком далеко','ЛКМ   Быстро мигни 4 раза','ЛКМ   Быстро мигни 4 раза')
         ][p]
         if p==BED:msg=hint[int(ready)] if ready or self.held else 'ЛКМ   Зажги фонарик'
+        elif p==HALL:
+            msg=hint[n.stage[p]] if n.hall_light else 'ЛКМ   Удерживать дверь'
+            if not self.held and not n.hall_light:ready=False
+            c=GOLD if n.hall_light or LIGHT_BUTTON.collidepoint(mouse) else MUTED
+            if not self.held:self.light_button(c)
         elif p==CLOSET and n.stage[p]<0:msg='Шкаф закрыт'
         elif p==CLOSET and n.stage[p]==0:msg='Кто-то прячется внутри'
         else:msg=hint[n.stage[p]]
@@ -590,6 +637,11 @@ class Game:
                 pg.draw.rect(s,(79,86,91),(515,622,250,4))
                 pg.draw.rect(s,GOLD,(515,622,int(250*clamp(n.hold[p]/HOLD[p])),4))
         self.text('↓   ПКМ  /  Назад',640,678,21,GOLD if self.nav()==ROOM else MUTED,'center','mono')
+    def light_button(self,color):
+        r=LIGHT_BUTTON
+        pg.draw.rect(self.s,(7,10,14),r,border_radius=4)
+        pg.draw.rect(self.s,color,r,1,4)
+        self.text('F   '+('Погасить' if self.n.hall_light else 'Посветить'),r.centerx,r.centery,22,color,'center','bold')
     def render(self):
         if self.mode=='play':
             if self.travel>0:

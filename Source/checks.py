@@ -32,7 +32,7 @@ def verify(g):
             g.update(dt)
             if k in (3,12,25):show()
         assert g.place==i
-        g.n.stage[i]=3
+        g.n.stage[i]=LAST[i]
         g.n.due[i]=g.n.time+9
         show()
         click(415,310)
@@ -48,6 +48,57 @@ def verify(g):
         show()
         key(pg.K_RETURN)
         key(pg.K_RETURN)
+    def at_door(stage):
+        g.start()
+        key(pg.K_RETURN)
+        key(pg.K_3)
+        g.update(1)
+        assert g.place==HALL and not g.n.hall_light
+        g.n.stage[HALL]=stage
+        g.n.due[HALL]=g.n.time+8
+        g.update(dt)
+        show()
+    for stage in range(5):
+        at_door(stage)
+        g.scene(HALL)
+        assert pg.transform.average_color(g.s,(0,0,980,720))[:3]==(0,0,0)
+        assert 3<max(pg.transform.average_color(g.s,(985,480,100,120))[:3])<30
+        if stage<4:
+            key(pg.K_f)
+            assert g.n.hall_light and g.mode=='play'
+            g.scene(HALL)
+            assert max(pg.transform.average_color(g.s)[:3])>5
+            show()
+            click(123,671)
+            assert not g.n.hall_light
+        key(pg.K_SPACE)
+        key(pg.K_f)
+        assert not g.n.hall_light
+        for _ in range(44):g.update(dt)
+        assert g.mode=='play' and g.n.count[HALL]==int(stage>=2)
+        assert g.n.stage[HALL]==(0 if stage>=2 else stage)
+        if g.audio.ok:assert not pg.mixer.Channel(1).get_busy()
+        key(pg.K_SPACE,pg.KEYUP)
+    at_door(3)
+    key(pg.K_f)
+    key(pg.K_DOWN)
+    g.update(1)
+    key(pg.K_3)
+    g.update(1)
+    assert not g.n.hall_light
+    key(pg.K_f)
+    g.n.due[HALL]=g.n.time+.01
+    g.update(dt)
+    assert g.n.stage[HALL]==4 and not g.n.hall_light and g.mode=='play'
+    if g.audio.ok:assert pg.mixer.Channel(1).get_sound()==g.audio.bank['breath']
+    show()
+    key(pg.K_f)
+    assert g.mode=='scare' and g.n.result==HALL
+    show()
+    at_door(4)
+    click(123,671)
+    assert g.mode=='scare' and g.n.result==HALL
+    print('Hallway checks passed')
     for level in range(3):
         g.cfg['level']=level
         g.start()
