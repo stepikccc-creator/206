@@ -17,6 +17,10 @@ def verify(g):
     g.update(8)
     show()
     click(159,368)
+    assert g.mode=='nights'
+    click(159,298)
+    assert g.mode=='nights'
+    click(159,222)
     assert g.mode=='intro'
     show()
     key(pg.K_RETURN)
@@ -27,6 +31,7 @@ def verify(g):
     assert t==g.n.time
     key(pg.K_ESCAPE)
     for i,pt in zip(ORDER,((320,164),(817,259),(1106,271),(1078,656))):
+        g.n=Night()
         click(*pt)
         for k in range(26):
             g.update(dt)
@@ -129,10 +134,36 @@ def verify(g):
             assert g.place==target and g.rush.next_step=={.50:3,.68:4,.80:5}[expected]
             assert not g.n.hall_light
     print('All 20 routes and mid-run pauses passed')
+    g.select('menu')
+    click(159,418)
+    assert g.mode=='custom'
+    for i in range(4):click(460,222+i*76)
+    click(1020,222)
+    assert g.cfg['custom']==[20,0,0,0]
+    click(159,526)
+    assert g.chapter is None and g.n.aggression==(20,0,0,0)
+    key(pg.K_RETURN)
+    g.update(10)
+    assert g.n.stage[0]>0 and g.n.stage[1:]==[-1,0,0]
+    g.n.time=g.n.duration-.01
+    g.update(dt)
+    assert g.mode=='win' and g.cfg['passed']==0
     for level in range(3):
         g.cfg['level']=level
+        g.cfg['passed']=0
+        g.chapter=0
         g.start()
-        g.n=Night(level,seed=12+level)
+        for chapter in range(5):
+            assert g.chapter==chapter and g.n.aggression==CAMPAIGN[chapter]
+            g.n.rng.seed(12+level)
+            play_night(g,dt,key,show)
+            assert g.cfg['passed']==chapter+1
+            if chapter<4:key(pg.K_RETURN)
+    g.select('menu')
+    click(162,573)
+    assert not g.alive
+
+def play_night(g,dt,key,show):
         n=g.n
         g.update(4)
         delay=0
@@ -158,12 +189,9 @@ def verify(g):
                     key(pg.K_DOWN)
                     delay=.12
             g.update(dt)
-        print(level,n.count,n.result,n.time)
-        assert g.mode=='win' and all(n.count)
+        print(n.level,g.chapter,n.count,n.result,n.time)
+        assert g.mode=='win' and all(bool(c)==bool(v) for c,v in zip(n.count,n.aggression))
         show()
-    g.select('menu')
-    click(162,536)
-    assert not g.alive
 if __name__=='__main__':
     from game import Game
     verify(Game(True))

@@ -7,6 +7,8 @@ PLACES = ('Кровать','Шкаф','Дверь','Окно','Комната')
 ORDER = (WINDOW,CLOSET,HALL,BED)
 HOLD = (1.15, 2.45, 2.05, 0)
 DURATION = (216,270,300)
+# Order matches BED, CLOSET, HALL, WINDOW. Zero leaves the actor dormant.
+CAMPAIGN=((5,0,5,0),(7,0,7,5),(10,8,10,9),(14,14,14,14),(20,20,20,20))
 # Seconds spent at each stage before natural progression.
 TIMES = ((15,12,10,9),(10,9,8,10),(17,10,8,6,9),(19,13,10,9))
 LAST = tuple(len(stages)-1 for stages in TIMES)
@@ -17,13 +19,17 @@ SIGNALS = (
     (None,('rustle','Шелест за окном'),('glass','Стук по стеклу'),('creak','Оконная рама скрипит'))
 )
 class Night:
-    def __init__(self,level=1,seed=None):
+    def __init__(self,level=1,seed=None,aggression=(10,10,10,10)):
+        self.aggression=tuple(aggression)
+        if len(self.aggression)!=4 or not all(type(v)==int and 0<=v<=20 for v in self.aggression):
+            raise ValueError('Expected four aggression values from 0 to 20')
         self.rng=random.Random(seed)
         self.level=level
         self.duration=DURATION[level]
         self.time=0
         self.stage=[0,-1,0,0]
-        self.due=[n*self.speed() for n in (7,36,13,23)]
+        self.due=[n*self.speed(i) if self.aggression[i] else float('inf')
+                  for i,n in enumerate((7,36,13,23))]
         self.hold=[0.0]*4
         self.clicks=[]
         self.events=[]
@@ -40,14 +46,14 @@ class Night:
             self.result=HALL
         else:
             self.hall_light=not self.hall_light
-    def speed(self):
-        return (1.28,1,.78)[self.level]*(1-.29*self.time/self.duration)
+    def speed(self,i):
+        return (1.28,1,.78)[self.level]*(1-.29*self.time/self.duration)*(.95**(self.aggression[i]-10))
     def timer(self,i):
         stage=self.stage[i]
         n=TIMES[i][stage] if stage>=0 else 21
-        delay=n*self.speed()*self.rng.uniform(.85,1.15)
+        delay=n*self.speed(i)*self.rng.uniform(.85,1.15)
         if self.final_stage(i):
-            delay=max(delay,(10,7.3,5.5)[self.level])
+            delay=max(delay,(10,7.3,5.5)[self.level]*(1.25-.025*self.aggression[i]))
             # Stagger simultaneous deadlines enough to make returning possible.
             other=sorted(self.due[j] for j in range(4) if j!=i and self.final_stage(j))
             for d in other:
@@ -66,7 +72,7 @@ class Night:
         self.timer(i)
         self.events.append((i,'repel',('Димас уснул','Шкаф пуст','Шаги удаляются','Саня отступил')[i]))
     def ready(self,i):
-        return i<4 and self.stage[i]>=(1,3,2,2)[i]
+        return i<4 and bool(self.aggression[i]) and self.stage[i]>=(1,3,2,2)[i]
     def flash(self):
         if self.ready(WINDOW) and (not self.clicks or self.time-self.clicks[-1]>.075):
             self.clicks.append(self.time)

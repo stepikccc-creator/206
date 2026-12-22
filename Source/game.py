@@ -4,7 +4,7 @@ from pathlib import Path
 from functools import lru_cache
 import pygame as pg
 from movement import Rush
-from night import Night, BED, CLOSET, HALL, WINDOW, ROOM, ORDER, NAMES, PLACES, HOLD
+from night import Night, BED, CLOSET, HALL, WINDOW, ROOM, ORDER, NAMES, PLACES, HOLD, CAMPAIGN
 ROOT=Path(__file__).resolve().parent
 SAVE=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Kavalok'/'options.json'
 W,H=1280,720
@@ -109,7 +109,8 @@ class Game:
     def __init__(self,testing=False):
         global veil
         self.testing=testing
-        self.cfg=dict(volume=7,level=1,sub=True,soft=False,full=True,wins=0)
+        self.cfg=dict(volume=7,level=1,sub=True,soft=False,full=True,wins=0,passed=0,custom=[10]*4)
+        self.chapter=0
         if not testing:
             try:
                 raw=json.loads(SAVE.read_text('utf8'))
@@ -117,6 +118,10 @@ class Game:
                     if type(raw.get(k))==type(v):self.cfg[k]=raw[k]
                 self.cfg['level']=clamp(self.cfg['level'],0,2)
                 self.cfg['volume']=clamp(self.cfg['volume'],0,10)
+                self.cfg['passed']=clamp(self.cfg['passed'],0,5)
+                values=self.cfg['custom']
+                if len(values)!=4 or not all(type(v)==int and 0<=v<=20 for v in values):
+                    self.cfg['custom']=[10]*4
             except (OSError,ValueError,AttributeError):pass
         pg.mixer.pre_init(32000,-16,2,512)
         pg.init()
@@ -217,17 +222,23 @@ class Game:
         self.mode=name
         self.since=self.t
         self.idx=0
+        if name=='nights':self.idx=min(4,self.cfg['passed'])
         self.hover=-1
 
-        if name=='menu':
+        if name=='menu' or name=='custom':
             self.audio.paused(False)
             self.audio.loop('tape')
         if name=='pause':
             self.held=False
             self.audio.paused(True)
         if name=='play':self.audio.paused(False)
+    def night_title(self):
+        return 'Своя ночь' if self.chapter is None else f'Ночь {self.chapter+1} из 5'
     def start(self):
-        self.n=Night(self.cfg['level'])
+        if self.chapter is None:
+            self.n=Night(1,aggression=self.cfg['custom'])
+        else:
+            self.n=Night(self.cfg['level'],aggression=CAMPAIGN[self.chapter])
         self.place=ROOM
         self.target=ROOM
         self.travel=0
@@ -261,14 +272,18 @@ class Game:
                 self.s.blit(self.s.subsurface(area).copy(),(random.randint(-38,38),y))
     def options(self):
 
-        return {'menu':['Начать ночь','Как играть','Настройки','Выйти'],
+        next_night=self.chapter is not None and self.chapter<4
+        return {'menu':['Пять ночей','Своя ночь','Как играть','Настройки','Выйти'],
+                'nights':[f'Ночь {i+1}' for i in range(5)]+['Назад'],
+                'custom':list(NAMES)+['Начать ночь','Назад'],
                 'pause':['Продолжить','Как играть','Настройки','В главное меню'],
-                'lost':['Ещё раз','В главное меню'],
-                'win':['Сыграть снова','В главное меню'],
+                'lost':['Ещё раз','Изменить уровни' if self.chapter is None else 'В главное меню'],
+                'win':['Следующая ночь' if next_night else 'Сыграть снова','Изменить уровни' if self.chapter is None else 'В главное меню'],
                 'guide':['Назад'],
                 'config':['Громкость','Сложность','Подписи звуков','Меньше вспышек','Полный экран','Назад']}[self.mode]
     def positions(self):
-        x,y,w,h={'menu':(80,348,337,55),'pause':(92,268,450,59),
+        x,y,w,h={'menu':(80,344,337,51),'pause':(92,268,450,59),
+                 'custom':(90,184,1090,76),'nights':(90,184,1090,76),
                  'lost':(87,480,400,58),'win':(87,480,400,58),
                  'config':(90,183,684,66),'guide':(86,610,320,54)}[self.mode]
         return [pg.Rect(x,y+i*h,w,h) for i in range(len(self.options()))]
@@ -286,21 +301,44 @@ class Game:
         if k=='full':self.display()
         self.save()
         self.audio.fx('click')
+    def adjust_enemy(self,delta=0,x=None):
+        if self.idx>=4:return
+        levels=self.cfg['custom']
+        v=levels[self.idx]+delta
+        if x is not None:
+            if x<455:v-=1
+            elif x>1035:v+=1
+            else:v=1+int((x-470)//27.5)
+        levels[self.idx]=clamp(v,0,20)
+        self.save()
+        self.audio.fx('tick')
     def pick(self):
         m=self.mode
         i=self.idx
         self.audio.fx('click',level=.6)
-        if m in ('pause','menu'):
-            if i==0:
-                if m=='menu':self.start()
-                else:self.select('play')
-            elif i in (1,2):
-                self.return_to=m
-                self.select('guide' if i==1 else 'config')
-            elif m=='pause':self.select('menu')
-            else:self.alive=False
+        if m=='menu':
+            self.return_to='menu'
+            if i==4:self.alive=False
+            else:self.select(('nights','custom','guide','config')[i])
+        elif m=='pause':
+            self.return_to='pause'
+            self.select(('play','guide','config','menu')[i])
+        elif m=='nights':
+            if i==5:self.select('menu')
+            elif i<=self.cfg['passed']:
+                self.chapter=i
+                self.start()
+        elif m=='custom':
+            if i==5:self.select('menu')
+            elif i==4:
+                self.chapter=None
+                self.start()
+            else:self.adjust_enemy(1)
         elif m in ('lost','win'):
-            if i==0:self.start()
+            if i==0:
+                if m=='win' and self.chapter is not None and self.chapter<4:self.chapter+=1
+                self.start()
+            elif i==1 and self.chapter is None:self.select('custom')
             else:self.select('menu')
         elif m=='config' and i!=5:self.change()
         else:self.select(self.return_to)
@@ -379,7 +417,8 @@ class Game:
                 self.idx=self.hover
                 self.audio.fx('tick')
         if click and self.hover>=0 and e.button==1:
-            if self.mode=='config' and self.idx<5:
+            if self.mode=='custom' and self.idx<4:self.adjust_enemy(x=self.mouse[0])
+            elif self.mode=='config' and self.idx<5:
                 self.change(-1 if self.mouse[0]<608 else 1)
             else:self.pick()
         if key in (pg.K_UP,pg.K_DOWN):
@@ -387,11 +426,13 @@ class Game:
             self.audio.fx('tick')
         if key in (pg.K_LEFT,pg.K_RIGHT) and self.mode=='config':
             self.change(1 if key==pg.K_RIGHT else -1)
+        if key in (pg.K_LEFT,pg.K_RIGHT) and self.mode=='custom':
+            self.adjust_enemy(1 if key==pg.K_RIGHT else -1)
         if key in (pg.K_RETURN,pg.K_SPACE):self.pick()
         if key==pg.K_ESCAPE or (click and e.button==3):
             if self.mode in ('guide','config'):self.select(self.return_to)
             elif self.mode=='pause':self.select('play')
-            elif self.mode in ('win','lost'):self.select('menu')
+            elif self.mode in ('win','lost','nights','custom'):self.select('menu')
     def update(self,dt):
         self.t+=dt
         m=self.mode
@@ -433,6 +474,8 @@ class Game:
         n.events.clear()
         if n.result=='win':
             self.cfg['wins']+=1
+            if self.chapter is not None:
+                self.cfg['passed']=max(self.cfg['passed'],self.chapter+1)
             self.save()
             self.select('win')
             self.audio.loop(None)
@@ -454,6 +497,40 @@ class Game:
                     self.text('‹',481,y,35,RED if sel else MUTED,'center')
                     self.text('›',741,y,35,RED if sel else MUTED,'center')
                 self.text(values[i],611,y,23,c,'center')
+    def night_picker(self):
+        custom=self.mode=='custom'
+        self.s.blit(self.art['title'],(0,0))
+        paint(self.s,(3,6,9),.84)
+        self.text('Своя ночь' if custom else 'Пять ночей',85,76,53,face='bold')
+        subtitle=('Агрессивность каждого соседа. 0 — выключен, 20 — максимум.' if custom else
+                  'Продержись до 06:00, чтобы открыть следующую ночь.')
+        self.text(subtitle,90,142,23,MUTED)
+        self.text('4 мин 30 с' if custom else LEVELS[self.cfg['level']],1174,84,24,GOLD,'right')
+        for i,(r,label) in enumerate(zip(self.positions(),self.options())):
+            y=r.centery
+            sel=i==self.idx
+            locked=not custom and i<5 and i>self.cfg['passed']
+            c=(131,142,149) if locked else WHITE if sel else MUTED
+            if sel:
+                pg.draw.rect(self.s,(26,32,38),r,border_radius=5)
+                pg.draw.rect(self.s,RED,(r.x,y-21,4,42))
+            self.text(label,119,y,26,c,face='bold')
+            if custom and i<4:
+                v=self.cfg['custom'][i]
+                self.text(PLACES[i],280,y,19,MUTED)
+                self.text('−',425,y,32,WHITE,'center','mono')
+                self.text('+',1066,y,31,WHITE,'center','mono')
+                for j in range(20):
+                    color=(RED if v>=16 else GOLD) if j<v else (64,72,78)
+                    pg.draw.rect(self.s,color,(470+round(j*27.5),y-10,23,20),border_radius=2)
+                self.text(str(v),1153,y,29,WHITE,'right','mono')
+            elif not custom and i<5:
+                names=', '.join(NAMES[j] for j in (BED,HALL,WINDOW,CLOSET) if CAMPAIGN[i][j])
+                self.text(names if i<3 else ('Все четверо ускоряются' if i==3 else 'Все четверо на максимуме'),340,y,22,c)
+                state='Закрыта' if locked else 'Пройдена' if i<self.cfg['passed'] else 'Играть'
+                self.text(state,1146,y,21,MUTED if locked else GOLD,'right')
+        self.text('Нажми на шкалу или используй стрелки влево и вправо.' if custom else
+                  'Пройденные ночи можно сыграть снова.',92,676,20,MUTED)
     def guide(self):
         self.text('Как пережить ночь',86,79,51,face='bold')
         self.text('Сбереги еду в тумбочке до 06:00. Слушай, откуда доносится звук.',90,151,25)
@@ -489,6 +566,7 @@ class Game:
             s.blit(self.lines,(0,0))
             if jig:pg.draw.line(s,(134,131,119),(0,548),(W,548))
             if age<.44:paint(s,(0,0,0),1-age/.44)
+        elif m in ('nights','custom'):self.night_picker()
         elif m in ('pause','guide','config'):
             s.blit(self.art['side'],(0,0))
             paint(s,(3,6,9),.84)
@@ -496,10 +574,11 @@ class Game:
             elif m=='pause':
                 self.text('Пауза',90,156,62,face='bold')
                 self.text(self.n.clock(),1193,156,47,WHITE,'right','mono')
-                self.text(LEVELS[self.cfg['level']],1191,217,23,MUTED,'right')
+                self.text(self.night_title(),1191,217,23,MUTED,'right')
             else:
                 self.text('Настройки',87,96,55,face='bold')
-                help_text=('Также отключает покачивание камеры при ходьбе.' if self.idx==3 else
+                help_text=('Сложность применяется только к пяти основным ночам.' if self.idx==1 else
+                           'Также отключает покачивание камеры при ходьбе.' if self.idx==3 else
                            'Меняй значения стрелками влево и вправо или нажимай на них мышью.')
                 self.text(help_text,91,615,20,MUTED)
                 if self.return_to=='pause':self.text('Сложность можно изменить перед началом ночи.',91,650,19,GOLD)
@@ -508,6 +587,7 @@ class Game:
         elif m=='intro':
             s.blit(self.art['side'],(0,0))
             paint(s,(0,0,0),.39)
+            self.text(self.night_title(),640,154,32,GOLD,'center','bold')
             self.text('00:00',640,257,93,WHITE,'center','mono')
             self.text('Сохрани еду в тумбочке до шести утра.',640,383,30,WHITE,'center')
             self.text('Выбери место мышью или клавишами 1–4',640,444,22,MUTED,'center')
@@ -528,7 +608,9 @@ class Game:
             paint(s,(8,6,4) if win else (9,3,3),.47 if win else .76)
             self.text('06:00' if win else self.n.clock(),80,158,99,WHITE,'left','mono')
             self.text('Тумбочка цела' if win else NAMES[self.n.result]+' добрался до еды',87,271,51,GOLD if win else RED,face='bold')
-            self.text('Ты продержался до рассвета.' if win else TIPS[self.n.result],90,355,25)
+            self.text(self.night_title(),90,65,23,WHITE)
+            victory='Все пять ночей пройдены!' if self.chapter==4 else 'Ты продержался до рассвета.'
+            self.text(victory if win else TIPS[self.n.result],90,355,25)
             self.text('Отбито атак  '+str(sum(self.n.count)),90,406,20,WHITE,face='mono')
             self.buttons()
             paint(s,(0,0,0),1-age*1.6)
@@ -603,6 +685,7 @@ class Game:
         for x in (47,57):pg.draw.rect(s,c,(x,39,4,19))
         self.text(PLACES[p].upper(),93,49,18,WHITE,face='mono',spacing=3)
         self.text(n.clock(),1235,49,38,WHITE,'right','mono',1)
+        self.text(self.night_title(),1235,89,18,MUTED,'right')
         if self.cfg['sub']:
             for j,(i,until,msg) in enumerate(self.cues[-3:][::-1]):
                 self.text(msg,640,45+29*j,21,GOLD if n.final_stage(i) else WHITE,'center')
