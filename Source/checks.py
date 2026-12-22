@@ -1,0 +1,89 @@
+"""Smoke and gameplay tests, available in the packaged game with --check."""
+from night import *
+import pygame as pg
+def verify(g):
+    dt=.05
+    def key(k,typ=pg.KEYDOWN):g.event(pg.event.Event(typ,key=k))
+    def click(x,y):g.event(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=(x,y)))
+    def show():
+        pg.event.pump()
+        g.render()
+        g.present()
+    for mode in ('menu','guide','config'):
+        g.select(mode)
+        g.update(1)
+        show()
+    g.select('menu')
+    g.update(8)
+    show()
+    click(159,368)
+    assert g.mode=='intro'
+    show()
+    key(pg.K_RETURN)
+    key(pg.K_ESCAPE)
+    assert g.mode=='pause'
+    t=g.n.time
+    g.update(5)
+    assert t==g.n.time
+    key(pg.K_ESCAPE)
+    for i,pt in zip(ORDER,((320,164),(817,259),(1106,271),(1078,656))):
+        click(*pt)
+        for k in range(26):
+            g.update(dt)
+            if k in (3,12,25):show()
+        assert g.place==i
+        g.n.stage[i]=3
+        g.n.due[i]=g.n.time+9
+        show()
+        click(415,310)
+        g.update(.1)
+        show()
+        g.event(pg.event.Event(pg.MOUSEBUTTONUP,button=1,pos=(415,310)))
+        g.n.due[i]=g.n.time+.01
+        g.update(dt)
+        assert g.mode=='scare' and g.n.result==i
+        show()
+        g.update(2)
+        assert g.mode=='lost'
+        show()
+        key(pg.K_RETURN)
+        key(pg.K_RETURN)
+    for level in range(3):
+        g.cfg['level']=level
+        g.start()
+        g.n=Night(level,seed=12+level)
+        n=g.n
+        g.update(4)
+        delay=0
+        for frame in range(6500):
+            if g.mode!='play':break
+            if frame%500==0:show()
+            if delay>0:delay-=dt
+            elif not g.travel:
+                if g.place==ROOM:
+                    danger=[i for i in ORDER if n.ready(i)]
+                    if danger:
+                        i=min(danger,key=lambda j:(-n.stage[j],n.due[j]))
+                        key(pg.K_1+ORDER.index(i))
+                        delay=.25
+                elif n.ready(g.place):
+                    if g.place==WINDOW:
+                        key(pg.K_SPACE)
+                        key(pg.K_SPACE,pg.KEYUP)
+                        delay=.15
+                    elif not g.held:key(pg.K_SPACE)
+                else:
+                    key(pg.K_SPACE,pg.KEYUP)
+                    key(pg.K_DOWN)
+                    delay=.12
+            g.update(dt)
+        print(level,n.count,n.result,n.time)
+        assert g.mode=='win' and all(n.count)
+        show()
+    g.select('menu')
+    click(162,536)
+    assert not g.alive
+if __name__=='__main__':
+    from game import Game
+    verify(Game(True))
+    pg.quit()

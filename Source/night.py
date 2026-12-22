@@ -1,0 +1,100 @@
+"""Simulation in seconds. Kept independent of rendering, controls and audio."""
+import random
+BED, CLOSET, HALL, WINDOW = range(4)
+ROOM = 4
+NAMES = ('Димас','Дюха','Мишаня','Саня')
+PLACES = ('Кровать','Шкаф','Дверь','Окно','Комната')
+ORDER = (WINDOW,CLOSET,HALL,BED)
+HOLD = (1.15, 2.45, 2.05, 0)
+DURATION = (216,270,300)
+# Seconds spent at each stage before natural progression.
+TIMES = ((15,12,10,9),(10,9,8,10),(17,10,8,9),(19,13,10,9))
+SIGNALS = (
+    (None,('rustle','Шорох одеяла'),('wood','Скрип кровати'),('breath','Дыхание у кровати')),
+    (('run','Кто-то забежал в шкаф'),('wood','Створки скрипят'),('knock','Стук из шкафа'),('slam','Шкаф распахнулся')),
+    (None,('step','Далёкие шаги'),('knock','Стучат в дверь'),('breath','Дыхание за дверью')),
+    (None,('rustle','Шелест за окном'),('glass','Стук по стеклу'),('creak','Оконная рама скрипит'))
+)
+class Night:
+    def __init__(self,level=1,seed=None):
+        self.rng=random.Random(seed)
+        self.level=level
+        self.duration=DURATION[level]
+        self.time=0
+        self.stage=[0,-1,0,0]
+        self.due=[n*self.speed() for n in (7,36,13,23)]
+        self.hold=[0.0]*4
+        self.clicks=[]
+        self.events=[]
+        self.result=None
+        self.pulse=0
+        self.enter=-10
+        self.count=[0]*4
+    def speed(self):
+        return (1.28,1,.78)[self.level]*(1-.29*self.time/self.duration)
+    def timer(self,i):
+        stage=self.stage[i]
+        n=TIMES[i][stage] if stage>=0 else 21
+        delay=n*self.speed()*self.rng.uniform(.85,1.15)
+        if stage==3:
+            delay=max(delay,(10,7.3,5.5)[self.level])
+            # Stagger simultaneous deadlines enough to make returning possible.
+            other=sorted(self.due[j] for j in range(4) if j!=i and self.stage[j]==3)
+            for d in other:
+                if abs(self.time+delay-d)<3.8:
+                    delay=d-self.time+3.8
+        self.due[i]=self.time+delay
+    def signal(self,i):
+        s=self.stage[i]
+        if s>=0 and SIGNALS[i][s]:
+            self.events.append((i,*SIGNALS[i][s]))
+    def reset(self,i):
+        self.stage[i]=-1 if i==CLOSET else 0
+        self.count[i]+=1
+        self.hold[i]=0
+        self.clicks.clear() if i==WINDOW else None
+        self.timer(i)
+        self.events.append((i,'repel',('Димас уснул','Шкаф пуст','Шаги удаляются','Саня отступил')[i]))
+    def ready(self,i):
+        return i<4 and self.stage[i]>=(1,3,2,2)[i]
+    def flash(self):
+        if self.ready(WINDOW) and (not self.clicks or self.time-self.clicks[-1]>.075):
+            self.clicks.append(self.time)
+            if len(self.clicks)>=4:
+                self.reset(WINDOW)
+    def tick(self,dt,action=None):
+        if self.result is not None:return
+        self.time+=dt
+        if self.time>=self.duration:
+            self.result='win'
+            return
+        self.clicks=[v for v in self.clicks if v>self.time-1.85]
+        for i in range(4):
+            active=i==action and i!=WINDOW and self.ready(i)
+            if active:
+                self.hold[i]+=dt
+                if self.hold[i]>=HOLD[i]:
+                    self.reset(i)
+                    continue
+            else:
+                self.hold[i]=0
+            if self.time>=self.due[i]:
+                if self.stage[i]==3:
+                    if active:continue
+                    self.result=i
+                    return
+                self.stage[i]+=1
+                self.timer(i)
+                self.signal(i)
+                if i==CLOSET and self.stage[i]==0:self.enter=self.time
+        if self.time>=self.pulse:
+            urgent=[i for i in range(4) if self.stage[i]==3]
+            if urgent:
+                i=min(urgent,key=lambda x:self.due[x])
+                self.events.append((i,'heart',''))
+                self.pulse=self.time+max(.73,min(1.7,(self.due[i]-self.time)*.23))
+            else:
+                self.pulse=self.time+.45
+    def clock(self):
+        n=int(self.time/self.duration*360)
+        return f'{n//60:02}:{n%60:02}'

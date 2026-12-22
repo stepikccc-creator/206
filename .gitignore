@@ -1,0 +1,28 @@
+# Личные материалы для разработки
+/Злодеи/
+/комната/
+/коридор/
+/окно/
+*.docx
+*.mp4
+*.mov
+/Source/check/
+
+# Локальная среда, сборка и отчёты
+.build/
+.pack/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.spec
+*.exe
+*.log
+dist/
+build/
+.env
+.env.*
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
