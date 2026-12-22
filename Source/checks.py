@@ -99,6 +99,36 @@ def verify(g):
     click(123,671)
     assert g.mode=='scare' and g.n.result==HALL
     print('Hallway checks passed')
+    for origin in range(5):
+        for target in range(5):
+            if origin==target:continue
+            g.start()
+            key(pg.K_RETURN)
+            g.place=origin
+            g.go(target)
+            expected=.80 if target==WINDOW else .50 if ROOM in (origin,target) else .68
+            assert g.travel==expected
+            samples=[g.rush.motion(expected*(1-i/60),False)[1:] for i in range(61)]
+            assert all(abs(x)<9 and abs(y)<=4.4 for x,y in samples)
+            assert abs(samples[30][1]-4.4)<1e-6
+            assert all(abs(x-a)<.7 and abs(y-b)<.3 for (x,y),(a,b) in zip(samples,samples[1:]))
+            assert g.rush.motion(expected*.75,True)[1:]==(0.,0.)
+            g.update(.1)
+            show()
+            remaining=g.travel
+            key(pg.K_ESCAPE)
+            g.update(1)
+            assert g.travel==remaining and g.rush.next_step==1
+            key(pg.K_ESCAPE)
+            g.update(expected*.5-.1)
+            show()
+            assert g.travel>0 and pg.transform.average_color(g.s)[:3]==(0,0,0)
+            while g.travel>.12:g.update(.077)
+            show()
+            while g.travel>0:g.update(.077)
+            assert g.place==target and g.rush.next_step=={.50:3,.68:4,.80:5}[expected]
+            assert not g.n.hall_light
+    print('All 20 routes and mid-run pauses passed')
     for level in range(3):
         g.cfg['level']=level
         g.start()

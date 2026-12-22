@@ -3,6 +3,7 @@ import os, sys, json, random, math
 from pathlib import Path
 from functools import lru_cache
 import pygame as pg
+from movement import Rush
 from night import Night, BED, CLOSET, HALL, WINDOW, ROOM, ORDER, NAMES, PLACES, HOLD
 ROOT=Path(__file__).resolve().parent
 SAVE=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Kavalok'/'options.json'
@@ -141,6 +142,7 @@ class Game:
         self.runner=scaled(r,(248,171))
         self.runner.fill((88,89,99),special_flags=pg.BLEND_RGB_MULT)
         self.build_effects()
+        self.rush=Rush(self.s)
         self.clock=pg.time.Clock()
         self.t=0
         self.mode='menu'
@@ -242,8 +244,7 @@ class Game:
         self.n.hall_light=False
         self.held=False
         self.target=where
-        self.travel=self.length=(1.24 if where==WINDOW else .76 if ROOM in (where,self.place) else 1.04)
-        self.audio.fx('step',-.25)
+        self.travel=self.rush.start(self.place,where,self.audio)
         self.flash=0
     def back(self):
         self.go(ROOM)
@@ -407,9 +408,8 @@ class Game:
         self.buzz=max(0,self.buzz-dt)
         self.flash=max(0,self.flash-dt)
         if self.travel>0:
-            rem=self.travel
             self.travel=max(0,self.travel-dt)
-            if self.travel<self.length*.65<=rem:self.audio.fx('step',.23)
+            self.rush.advance(self.travel,self.audio)
             if self.travel==0:
                 self.place=self.target
                 if self.place!=HALL:self.audio.fx('click',level=.66)
@@ -499,7 +499,9 @@ class Game:
                 self.text(LEVELS[self.cfg['level']],1191,217,23,MUTED,'right')
             else:
                 self.text('Настройки',87,96,55,face='bold')
-                self.text('Меняй значения стрелками влево и вправо или нажимай на них мышью.',91,615,20,MUTED)
+                help_text=('Также отключает покачивание камеры при ходьбе.' if self.idx==3 else
+                           'Меняй значения стрелками влево и вправо или нажимай на них мышью.')
+                self.text(help_text,91,615,20,MUTED)
                 if self.return_to=='pause':self.text('Сложность можно изменить перед началом ночи.',91,650,19,GOLD)
                 elif not self.audio.ok:self.text('Звуковое устройство недоступно. Включи подписи звуков.',91,650,19,GOLD)
             self.buttons()
@@ -645,13 +647,7 @@ class Game:
     def render(self):
         if self.mode=='play':
             if self.travel>0:
-                u=1-self.travel/self.length
-                if self.target==WINDOW and .32<u<.76:
-                    self.s.blit(self.art['side'],(0,0))
-                    paint(self.s,(0,0,0),clamp(abs(.54-u)*5))
-                else:
-                    self.scene(self.place if u<.45 else self.target)
-                    paint(self.s,(0,0,0),min(1,u*3.9,(1-u)*4.3))
+                self.rush.render(self)
             else:
                 self.scene(self.place)
                 self.hud()

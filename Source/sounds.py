@@ -73,3 +73,29 @@ for i,f in enumerate([329.63,493.88,587.33,739.99,659.25]):
 for p in (2,3.8,4.2,5.5,6.7):
     y+=peak(p,.082)*osc(2510+sin(5)*480)*.32
 save('dawn',y,.35,1,.29)
+
+# Soft soles rolling onto linoleum, with a gradual attack and a short tail.
+def sole(p,rise,fall):
+    x=np.maximum(t-p,0)
+    return (1-np.exp(-x/rise))**2*np.exp(-x/fall)
+
+def softened(y,sigma):
+    x=np.arange(-4*sigma,4*sigma+1)
+    k=np.exp(-.5*(x/sigma)**2)
+    return np.convolve(y,k/k.sum(),mode='same')
+
+for i in range(4):
+    start(.285)
+    heel=sole(.002,.011,.036)
+    toe=sole(.033+.004*(i%2),.014,.028)
+    pitch=(82,75,79,72)[i]
+    thud=osc(pitch+23*np.exp(-32*t))
+    tread=wind(680)+.18*wind(2150)+.05*wind(7500)
+    floor=heel*(.92*thud+.78*wind(195)+.39*tread)+toe*(.26*thud+.56*tread)
+    scuff=peak(.093+.005*i,.034)*(wind(950)+.1*wind(5100))
+    step=floor+.082*scuff
+    step=softened(step,5)-softened(step,108)
+    save('stride'+str(i),step,.245,.09,.045)
+start(.51)
+save('swish',(.63*wind(240)+.29*wind(1120)+.09*wind(4900))*
+     (peak(.115,.075)+.47*peak(.304,.105)),.14,.11)
