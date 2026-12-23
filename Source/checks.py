@@ -159,6 +159,8 @@ def verify(g):
             play_night(g,dt,key,show)
             assert g.cfg['passed']==chapter+1
             if chapter<4:key(pg.K_RETURN)
+    from bonus.checks import verify_bonus
+    verify_bonus(g,key,click,show)
     g.select('menu')
     click(162,573)
     assert not g.alive
