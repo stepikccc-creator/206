@@ -43,7 +43,7 @@ class Encounters:
         for left,src,dest in ((True,86,86),(False,955,641+gap)):
             panel=empty.subsurface((src,0,239,720))
             if not left:panel=pg.transform.flip(panel,True,False)
-            leaf=pg.Surface((width,720)).convert()
+            leaf=pg.Surface((width,720)).convert(32)
             leaf.blit(pg.transform.scale(panel.subsurface((0,0,113,720)),(width-126,720)),(0,0))
             leaf.blit(panel,(width-126,0),(113,0,126,720))
             if not left:leaf=pg.transform.flip(leaf,True,False)
