@@ -1,4 +1,4 @@
-"""Кавалок | Windows, Python 3.13 + pygame-ce"""
+"""Кавалок | Windows / macOS, Python 3.13 + pygame-ce"""
 import os, sys, json, random, math
 from pathlib import Path
 from functools import lru_cache
@@ -32,6 +32,12 @@ def icon():
     return s
 @lru_cache(None)
 def font(n,face='ui'):
+    if sys.platform=='darwin':
+        file={'ui':'Arial.ttf','mono':'Menlo.ttc','title':'Impact.ttf','bold':'Arial Bold.ttf'}[face]
+        fonts=Path('/System/Library/Fonts')
+        path=fonts/file if face=='mono' else fonts/'Supplemental'/file
+        if path.is_file():return pg.font.Font(str(path),n)
+        return pg.font.SysFont('helvetica',n,bold=face in ('bold','title'))
     file={'ui':'bahnschrift.ttf','mono':'consola.ttf','title':'impact.ttf','bold':'segoeuib.ttf'}[face]
     path=Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts'/file
     return pg.font.Font(str(path),n) if path.exists() else pg.font.SysFont('arial',n,bold=face!='mono')
@@ -60,7 +66,7 @@ def paint(dst,col,opacity):
     veil.set_alpha(int(clamp(opacity)*255))
     dst.blit(veil,(0,0))
 def loadpic(key,cols=1,rows=1):
-    raw=pg.image.load(ROOT/'art'/(key+'.png')).convert()
+    raw=pg.image.load(ROOT/'art'/(key+'.png')).convert(32)
     w,h=raw.width//cols,raw.height//rows
     pics=[]
     for j in range(rows):
@@ -132,8 +138,9 @@ class Game:
         pg.display.set_caption('КАВАЛОК   /   Общежитие')
         self.desktop=pg.display.get_desktop_sizes()[0]
         self.display()
-        self.s=pg.Surface((W,H)).convert()
-        veil=pg.Surface((W,H)).convert()
+        # Use opaque RGB for the scene and its layers, even on alpha-capable displays.
+        self.s=pg.Surface((W,H),depth=32)
+        veil=pg.Surface((W,H)).convert(32)
         self.s.fill(DARK)
         drawtext(self.s,'КАВАЛОК',640,340,65,WHITE,'center','title',5)
         drawtext(self.s,'ЗАГРУЗКА',640,417,16,RED,'center','mono',4)
@@ -190,7 +197,7 @@ class Game:
         for i in range(5):
             n=pg.image.frombytes(rng.randbytes(640*360),(640,360),'P')
             n.set_palette([(v,v,v) for v in range(256)])
-            self.noise.append(pg.transform.scale(n.convert(),(W,H)))
+            self.noise.append(pg.transform.scale(n.convert(32),(W,H)))
         self.lines=pg.Surface((W,H),pg.SRCALPHA)
         for y in range(1,H,3):pg.draw.line(self.lines,(0,0,0,47),(0,y),(W,y))
         # Radial attenuation for a moving torch, plus screen-edge vignetting.

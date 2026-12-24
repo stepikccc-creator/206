@@ -15,7 +15,7 @@ class Rush:
                RIGHT:1., OWN:-.2, DYUHA:.82, CEILING:0., HIDE:1.}
 
     def __init__(self,screen):
-        self.frame=pg.Surface(screen.get_size()).convert()
+        self.frame=pg.Surface(screen.get_size()).convert(32)
 
     def start(self,origin,target,audio):
         if CEILING in (origin,target) or HIDE in (origin,target):

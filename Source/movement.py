@@ -14,7 +14,7 @@ class Rush:
     direction={ROOM:0., WINDOW:-1., CLOSET:.23, HALL:.9, BED:.7}
 
     def __init__(self,screen):
-        self.frame=pg.Surface(screen.get_size()).convert()
+        self.frame=pg.Surface(screen.get_size()).convert(32)
 
     def start(self,origin,target,audio):
         if target==WINDOW:
