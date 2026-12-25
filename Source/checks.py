@@ -60,6 +60,26 @@ def verify(g):
         if i==5:choose(0)
         assert g.mode=='intro' and g.chapter==i
         key(pg.K_RETURN)
+        if i==5:
+            b=g.bonus
+            assert len(b.room_markers)==7
+            for x,y,place in b.room_markers:
+                g.mouse=(x,y)
+                assert b.nav()==place
+            g.n.stage[WINDOW]=3
+            def window_pixels():
+                b.dev_window()
+                return pg.image.tobytes(g.s,'RGB')
+            empty=pg.image.tobytes(g.frames[WINDOW][0],'RGB')
+            assert window_pixels()==empty
+            g.torch=True
+            g.mouse=(0,360)
+            assert window_pixels()==empty
+            g.mouse=(920,360)
+            assert window_pixels()!=empty
+            g.torch=False
+            g.n.stage[WINDOW]=0
+            assert not g.audio.ok or 'window_hinge' in g.audio.bank
         show()
         key(pg.K_x)
         assert g.show_tips==(i!=0)

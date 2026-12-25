@@ -816,12 +816,13 @@ class Game:
                                          (1049,603),(1024,601),(985,515)])
         mask.blit(self.frames[HALL][0],(0,0),special_flags=pg.BLEND_RGB_MULT)
         return mask
+    def torch_center(self):
+        x,y=self.mouse
+        return int(W*.5+(x-W*.5)*.8),int(H*.5+(y-H*.5)*.75)
     def torch_view(self):
         # No moving light spot until the player actually switches the torch on.
         if self.torch:
-            x,y=self.mouse
-            x=int(W*.5+(x-W*.5)*.8)
-            y=int(H*.5+(y-H*.5)*.75)
+            x,y=self.torch_center()
             self.s.blit(self.beam,(x-W,y-H),special_flags=pg.BLEND_RGB_MULT)
         else:paint(self.s,(0,1,3),.76)
         self.s.blit(self.edge,(0,0),special_flags=pg.BLEND_RGB_MULT)
@@ -878,6 +879,8 @@ class Game:
         night='Своя ночь' if self.chapter is None else f'Ночь {self.chapter+1}'
         self.text(self.n.clock(),1235,47,38,WHITE,'right','mono',1)
         self.text(night,1235,83,21,WHITE,'right','bold',1)
+        if self.dev and self.bonus:
+            self.bonus.draw_markers(target)
         if self.chapter==0 and self.show_tips:
             if scene.place==ROOM:
                 self.marker(310,235,target==WINDOW)
