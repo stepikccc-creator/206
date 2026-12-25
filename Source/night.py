@@ -1,25 +1,29 @@
 """Simulation in seconds. Kept independent of rendering, controls and audio."""
 import random
+import door
 BED, CLOSET, HALL, WINDOW = range(4)
 ROOM = 4
 NAMES = ('Димас','Дюха','Мишаня','Саня')
 PLACES = ('Кровать','Шкаф','Дверь','Окно','Комната')
 ORDER = (WINDOW,CLOSET,HALL,BED)
-HOLD = (1.15, 2.45, 2.05, 0)
+HOLD = (1.15, 2.45, None, 1.0)
 DURATION = (216,270,300)
 # Order matches BED, CLOSET, HALL, WINDOW. Zero leaves the actor dormant.
-CAMPAIGN=((5,0,5,0),(7,0,7,5),(10,8,10,9),(14,14,14,14),(20,20,20,20))
+CAMPAIGN=tuple((bed,closet,settings.aggression,window)
+               for (bed,closet,window),settings in zip(
+                   ((5,0,0),(7,0,5),(10,8,9),(14,14,14),(20,20,20)),door.NIGHTS))
 # Seconds spent at each stage before natural progression.
-TIMES = ((15,12,10,9),(10,9,8,10),(17,10,8,6,9),(19,13,10,9))
+TIMES = ((15,12,10,9),(10,9,8,10),door.CUSTOM.stages,(19,13,10,9))
 LAST = tuple(len(stages)-1 for stages in TIMES)
 SIGNALS = (
     (None,('rustle','Шорох одеяла'),('wood','Скрип кровати'),('breath','Дыхание у кровати')),
     (('run','Кто-то забежал в шкаф'),('wood','Створки скрипят'),('knock','Стук из шкафа'),('slam','Шкаф распахнулся')),
-    (None,('step','Далёкие шаги'),('knock','Стучат в дверь'),('step','Шаги у порога'),(None,'Тихое дыхание за дверью')),
+    door.SIGNALS,
     (None,('rustle','Шелест за окном'),('glass','Стук по стеклу'),('creak','Оконная рама скрипит'))
 )
-class Night:
-    def __init__(self,level=1,seed=None,aggression=(10,10,10,10)):
+class Night(door.DoorRules):
+    def __init__(self,level=1,seed=None,aggression=(10,10,10,10),settings=door.CUSTOM):
+        self.init_door(settings)
         self.aggression=tuple(aggression)
         if len(self.aggression)!=4 or not all(type(v)==int and 0<=v<=20 for v in self.aggression):
             raise ValueError('Expected four aggression values from 0 to 20')
@@ -29,28 +33,20 @@ class Night:
         self.time=0
         self.stage=[0,-1,0,0]
         self.due=[n*self.speed(i) if self.aggression[i] else float('inf')
-                  for i,n in enumerate((7,36,13,23))]
+                  for i,n in enumerate((7,36,settings.first,23))]
         self.hold=[0.0]*4
-        self.clicks=[]
         self.events=[]
         self.result=None
         self.pulse=0
         self.enter=-10
         self.count=[0]*4
-        self.hall_light=False
     def final_stage(self,i):
         return self.stage[i]==LAST[i]
-    def toggle_light(self):
-        if self.result is not None:return
-        if self.final_stage(HALL):
-            self.result=HALL
-        else:
-            self.hall_light=not self.hall_light
     def speed(self,i):
         return (1.28,1,.78)[self.level]*(1-.29*self.time/self.duration)*(.95**(self.aggression[i]-10))
     def timer(self,i):
         stage=self.stage[i]
-        n=TIMES[i][stage] if stage>=0 else 21
+        n=self.door.stages[stage] if i==HALL else TIMES[i][stage] if stage>=0 else 21
         delay=n*self.speed(i)*self.rng.uniform(.85,1.15)
         if self.final_stage(i):
             delay=max(delay,(10,7.3,5.5)[self.level]*(1.25-.025*self.aggression[i]))
@@ -65,47 +61,64 @@ class Night:
         if s>=0 and SIGNALS[i][s]:
             self.events.append((i,*SIGNALS[i][s]))
     def reset(self,i):
-        self.stage[i]=-1 if i==CLOSET else 0
+        self.stage[i]=0
         self.count[i]+=1
         self.hold[i]=0
-        self.clicks.clear() if i==WINDOW else None
         self.timer(i)
         self.events.append((i,'repel',('Димас уснул','Шкаф пуст','Шаги удаляются','Саня отступил')[i]))
     def ready(self,i):
-        return i<4 and bool(self.aggression[i]) and self.stage[i]>=(1,3,2,2)[i]
-    def flash(self):
-        if self.ready(WINDOW) and (not self.clicks or self.time-self.clicks[-1]>.075):
-            self.clicks.append(self.time)
-            if len(self.clicks)>=4:
-                self.reset(WINDOW)
-    def tick(self,dt,action=None):
+        if i==HALL:return self.final_stage(HALL)
+        return i<4 and bool(self.aggression[i]) and self.stage[i]>=(1,1,None,2)[i]
+    def close_closet(self,dt):
+        # Each completed step survives reopening the doors to check with the light.
+        self.due[CLOSET]+=dt
+        self.hold[CLOSET]+=dt
+        while self.stage[CLOSET]>0 and self.hold[CLOSET]>=HOLD[CLOSET]:
+            self.hold[CLOSET]-=HOLD[CLOSET]
+            self.stage[CLOSET]-=1
+            if self.stage[CLOSET]==0:
+                self.reset(CLOSET)
+                return
+            self.timer(CLOSET)
+            self.events.append((CLOSET,'wood','Скрип створок'))
+        if self.stage[CLOSET]==0:self.hold[CLOSET]=0
+
+    def tick(self,dt,action=None,place=ROOM):
         if self.result is not None:return
         self.time+=dt
         if self.time>=self.duration:
             self.result='win'
             return
-        self.clicks=[v for v in self.clicks if v>self.time-1.85]
         for i in range(4):
-            active=i==action and i!=WINDOW and self.ready(i)
+            if i==CLOSET and action==CLOSET and self.stage[i]>=0:
+                self.close_closet(dt)
+                continue
+            active=i==action and self.ready(i)
             if active:
                 self.hold[i]+=dt
-                if self.hold[i]>=HOLD[i]:
+                if self.hold[i]>=(self.door.hold if i==HALL else HOLD[i]):
                     self.reset(i)
                     continue
             else:
                 self.hold[i]=0
             if self.time>=self.due[i]:
                 if self.final_stage(i):
-                    if active:continue
+                    if active or (i==CLOSET and place==CLOSET):continue
                     self.result=i
                     return
+                if i==CLOSET and self.stage[i]<0:
+                    # The first rush puts him at the doors. He stays inside from now on.
+                    self.stage[i]=LAST[i]
+                    self.enter=self.time
+                    self.events.append((i,*SIGNALS[i][0]))
+                    self.timer(i)
+                    continue
                 self.stage[i]+=1
-                if i==HALL and self.final_stage(HALL):
-                    # A light switched on during the safe approach cannot kill the player.
-                    self.hall_light=False
+                if i==HALL and self.hall_light:
+                    self.shine()
+                    continue
                 self.timer(i)
                 self.signal(i)
-                if i==CLOSET and self.stage[i]==0:self.enter=self.time
         if self.time>=self.pulse:
             urgent=[i for i in range(4) if self.final_stage(i) and i!=HALL]
             if urgent:
@@ -116,4 +129,4 @@ class Night:
                 self.pulse=self.time+.45
     def clock(self):
         n=int(self.time/self.duration*360)
-        return f'{n//60:02}:{n%60:02}'
+        return f'{n//60 or 12} AM'

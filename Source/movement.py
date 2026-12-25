@@ -11,7 +11,7 @@ def ease(v):
 
 class Rush:
     # Lateral direction of each location, seen from the starting point.
-    direction={ROOM:0., WINDOW:-1., CLOSET:.23, HALL:.9, BED:.7}
+    direction={ROOM:0., WINDOW:-1., CLOSET:.23, HALL:.9, BED:-.7}
 
     def __init__(self,screen):
         self.frame=pg.Surface(screen.get_size()).convert(32)

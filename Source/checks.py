@@ -2,12 +2,40 @@
 from night import *
 import pygame as pg
 def verify(g):
+    from bonus.night import Night as BonusNight
+    for rules in (Night,BonusNight):
+        for level in range(3):
+            timer=rules(level)
+            for hour in range(7):
+                timer.time=timer.duration*hour/6
+                assert timer.clock()==f'{hour or 12} AM'
+                if hour<6:
+                    timer.time+=timer.duration/6-.001
+                    assert timer.clock()==f'{hour or 12} AM'
     dt=.05
     def key(k,typ=pg.KEYDOWN):g.event(pg.event.Event(typ,key=k))
     def click(x,y):g.event(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=(x,y)))
+    def move(y):g.event(pg.event.Event(pg.MOUSEMOTION,pos=(640,y),buttons=(0,0,0)))
+    def release():g.event(pg.event.Event(pg.MOUSEBUTTONUP,button=1,pos=(640,360)))
     def show():
         pg.event.pump()
-        g.render()
+        if g.mode=='play':
+            labels=[]
+            draw=g.text
+            def record(label,*args,**kwargs):
+                labels.append(label)
+                return draw(label,*args,**kwargs)
+            g.text=record
+            try:g.render()
+            finally:g.text=draw
+            if (g.bonus or g).travel:assert not labels
+            else:
+                night='Своя ночь' if g.chapter is None else f'Ночь {g.chapter+1}'
+                assert labels[:2]==[g.n.clock(),night]
+                if g.chapter==0 and g.show_tips:
+                    assert len(labels)==4 and 'ЛКМ' in labels[2] and 'Скрыть' in labels[3]
+                else:assert len(labels)==2
+        else:g.render()
         g.present()
     for mode in ('menu','guide','config'):
         g.select(mode)
@@ -16,12 +44,70 @@ def verify(g):
     g.select('menu')
     g.update(8)
     show()
-    click(159,368)
-    assert g.mode=='nights'
-    click(159,298)
-    assert g.mode=='nights'
-    click(159,222)
-    assert g.mode=='intro'
+    def choose(i):click(*g.positions()[i].center)
+    choose(1)
+    assert g.mode=='menu' and not g.cfg['started']
+    key(pg.K_DOWN)
+    assert g.idx==2
+    key(pg.K_UP)
+    assert g.idx==0
+    choose(6)
+    assert g.dev and len(g.positions())==13
+    show()
+    before=g.cfg.copy()
+    for i in range(6):
+        choose(7+i)
+        if i==5:choose(0)
+        assert g.mode=='intro' and g.chapter==i
+        key(pg.K_RETURN)
+        show()
+        key(pg.K_x)
+        assert g.show_tips==(i!=0)
+        show()
+        if i==0:
+            g.event(pg.event.Event(pg.KEYDOWN,key=pg.K_x,repeat=True))
+            assert not g.show_tips
+            g.event(pg.event.Event(pg.KEYDOWN,key=ord('ч'),scancode=pg.KSCAN_X))
+            assert g.show_tips
+        if i in (0,5):
+            scene=g.bonus or g
+            click(145,599)
+            move(704)  # Running past the bottom edge should not cause a return.
+            g.update(.8)
+            move(709)
+            assert scene.place==BED and not scene.travel
+            g.event(pg.event.Event(pg.MOUSEBUTTONDOWN,button=3,pos=(640,360)))
+            assert not scene.travel
+            move(360)
+            click(640,360)
+            move(710)
+            assert scene.held and not scene.travel
+            release()
+            move(719)
+            assert not scene.travel
+            move(550)
+            move(645)
+            assert not scene.travel
+            move(700)
+            assert scene.travel and scene.target==ROOM
+            g.update(.8)
+            assert scene.place==ROOM
+        g.n.time=g.n.duration-.01
+        g.update(dt)
+        assert g.mode=='win' and g.cfg==before
+        key(pg.K_ESCAPE)
+    choose(6)
+    assert not g.dev
+    choose(0)
+    assert g.mode=='intro' and g.chapter==0 and g.cfg['started']
+    g.select('menu')
+    choose(0)
+    assert g.mode=='confirm' and g.idx==1
+    show()
+    key(pg.K_RETURN)
+    assert g.mode=='menu'
+    choose(1)
+    assert g.mode=='intro' and g.chapter==0
     show()
     key(pg.K_RETURN)
     key(pg.K_ESCAPE)
@@ -30,7 +116,9 @@ def verify(g):
     g.update(5)
     assert t==g.n.time
     key(pg.K_ESCAPE)
-    for i,pt in zip(ORDER,((320,164),(817,259),(1106,271),(1078,656))):
+    click(1078,656)
+    assert g.place==ROOM and not g.travel
+    for i,pt in zip(ORDER,((310,235),(815,276),(1094,277),(145,599))):
         g.n=Night()
         click(*pt)
         for k in range(26):
@@ -40,12 +128,18 @@ def verify(g):
         g.n.stage[i]=LAST[i]
         g.n.due[i]=g.n.time+9
         show()
-        click(415,310)
+        if i==HALL:key(pg.K_SPACE)
+        else:click(415,310)
         g.update(.1)
         show()
-        g.event(pg.event.Event(pg.MOUSEBUTTONUP,button=1,pos=(415,310)))
+        if i==HALL:key(pg.K_SPACE,pg.KEYUP)
+        else:release()
         g.n.due[i]=g.n.time+.01
         g.update(dt)
+        if i==CLOSET:
+            assert g.mode=='play'
+            key(pg.K_DOWN)
+            g.update(dt)
         assert g.mode=='scare' and g.n.result==i
         show()
         g.update(2)
@@ -53,6 +147,73 @@ def verify(g):
         show()
         key(pg.K_RETURN)
         key(pg.K_RETURN)
+    # A window requires sustained light. The closet only responds to closing.
+    g.start()
+    key(pg.K_RETURN)
+    g.n=Night()
+    n=g.n
+    n.due=[200]*4
+    key(pg.K_1)
+    g.update(.9)
+    n.stage[WINDOW]=2
+    for _ in range(4):
+        click(780,410)
+        g.update(.15)
+        release()
+    assert not g.torch and not n.count[WINDOW] and not n.hold[WINDOW]
+    key(pg.K_SPACE)
+    g.update(1.1)
+    key(pg.K_SPACE,pg.KEYUP)
+    assert not g.torch and not n.count[WINDOW]
+    click(780,410)
+    g.update(.6)
+    assert g.torch and not n.count[WINDOW]
+    key(pg.K_ESCAPE)
+    assert not g.torch and not n.hold[WINDOW]
+    key(pg.K_ESCAPE)
+    click(780,410)
+    g.update(HOLD[WINDOW]+.01)
+    assert g.torch and n.count[WINDOW]==1 and n.stage[WINDOW]==0
+    key(pg.K_2)
+    assert not g.torch
+    release()
+    g.update(.8)
+    n.due[CLOSET]=n.time+.01
+    g.update(.02)
+    assert n.stage[CLOSET]==LAST[CLOSET] and n.enter==n.time
+    click(640,330)
+    g.update(HOLD[CLOSET]+.1)
+    assert g.torch and not g.cabinet_shut and not n.count[CLOSET]
+    key(pg.K_SPACE)
+    release()
+    g.update(.6)
+    assert not g.torch and g.cabinet_shut and n.hold[CLOSET]>.5
+    click(640,330)
+    assert not g.torch
+    key(pg.K_SPACE,pg.KEYUP)
+    assert not g.torch and not g.cabinet_shut and not n.hold[CLOSET]
+    release()
+    key(pg.K_SPACE)
+    g.update(HOLD[CLOSET]+.01)
+    assert n.stage[CLOSET]==2 and g.cabinet_shut
+    key(pg.K_SPACE,pg.KEYUP)
+    click(640,330)
+    g.update(.15)
+    assert n.stage[CLOSET]==2 and g.torch
+    release()
+    key(pg.K_SPACE)
+    g.update(HOLD[CLOSET]+.01)
+    assert n.stage[CLOSET]==1
+    g.update(HOLD[CLOSET])
+    assert n.stage[CLOSET]==0 and n.count[CLOSET]==1 and g.cabinet_shut
+    key(pg.K_SPACE,pg.KEYUP)
+    g.update(n.due[CLOSET]-n.time+.01)
+    assert n.stage[CLOSET]==1
+    key(pg.K_SPACE)
+    key(pg.K_DOWN)
+    assert not g.cabinet_shut and not g.torch
+    key(pg.K_SPACE,pg.KEYUP)
+    print('Window torch and closet controls passed')
     def at_door(stage):
         g.start()
         key(pg.K_RETURN)
@@ -68,36 +229,77 @@ def verify(g):
         g.scene(HALL)
         assert pg.transform.average_color(g.s,(0,0,980,720))[:3]==(0,0,0)
         assert 3<max(pg.transform.average_color(g.s,(985,480,100,120))[:3])<30
+        if g.audio.ok:assert pg.mixer.Channel(1).get_busy()==(stage==4)
         if stage<4:
+            key(pg.K_SPACE)
+            g.update(3)
+            key(pg.K_SPACE,pg.KEYUP)
+            assert g.n.count[HALL]==0 and g.n.stage[HALL]==stage
             key(pg.K_f)
+            assert not g.n.hall_light
+            click(640,683)
+            assert g.n.lit_stage==stage and g.n.stage[HALL]==0
+            assert g.n.count[HALL]==int(stage>0)
             assert g.n.hall_light and g.mode=='play'
             g.scene(HALL)
             assert max(pg.transform.average_color(g.s)[:3])>5
             show()
-            click(123,671)
+            g.update(1)
+            assert g.n.hall_light
+            release()
             assert not g.n.hall_light
         key(pg.K_SPACE)
-        key(pg.K_f)
-        assert not g.n.hall_light
-        for _ in range(44):g.update(dt)
-        assert g.mode=='play' and g.n.count[HALL]==int(stage>=2)
-        assert g.n.stage[HALL]==(0 if stage>=2 else stage)
+        click(44,46)
+        release()
+        assert not g.n.hall_light and g.held and g.mode=='play'
+        for _ in range(48):g.update(dt)
+        assert g.mode=='play' and g.n.count[HALL]==int(stage>0)
+        assert g.n.stage[HALL]==0
         if g.audio.ok:assert not pg.mixer.Channel(1).get_busy()
         key(pg.K_SPACE,pg.KEYUP)
+    at_door(0)
+    click(640,360)
+    g.n.due[HALL]=g.n.time+.01
+    g.update(dt)
+    assert g.n.hall_light and g.n.count[HALL]==1 and g.n.stage[HALL]==0
+    g.event(pg.event.Event(pg.WINDOWFOCUSLOST))
+    assert g.mode=='pause' and not g.n.hall_light
+    release()
     at_door(3)
-    key(pg.K_f)
+    click(640,360)
+    key(pg.K_SPACE)
+    assert g.held and not g.n.hall_light
+    key(pg.K_SPACE,pg.KEYUP)
+    assert not g.held and not g.n.hall_light
+    release()
+    click(640,360)
+    key(pg.K_ESCAPE)
+    assert not g.n.hall_light and g.mode=='pause'
+    key(pg.K_ESCAPE)
+    release()
+    click(640,360)
     key(pg.K_DOWN)
     g.update(1)
     key(pg.K_3)
     g.update(1)
     assert not g.n.hall_light
-    key(pg.K_f)
+    g.n.stage[HALL]=3
+    key(pg.K_SPACE)
     g.n.due[HALL]=g.n.time+.01
     g.update(dt)
-    assert g.n.stage[HALL]==4 and not g.n.hall_light and g.mode=='play'
+    assert g.n.stage[HALL]==4 and not g.n.hall_light and g.mode=='play' and g.held
+    key(pg.K_SPACE,pg.KEYUP)
+    key(pg.K_SPACE)
+    g.update(.4)
+    key(pg.K_SPACE,pg.KEYUP)
+    assert g.n.hold[HALL]==0 and g.n.ready(HALL)
+    key(pg.K_ESCAPE)
+    if g.audio.ok:assert not pg.mixer.Channel(1).get_busy()
+    key(pg.K_ESCAPE)
+    g.update(dt)
     if g.audio.ok:assert pg.mixer.Channel(1).get_sound()==g.audio.bank['breath']
     show()
-    key(pg.K_f)
+    click(500,360)
     assert g.mode=='scare' and g.n.result==HALL
     show()
     at_door(4)
@@ -135,7 +337,7 @@ def verify(g):
             assert not g.n.hall_light
     print('All 20 routes and mid-run pauses passed')
     g.select('menu')
-    click(159,418)
+    choose(2)
     assert g.mode=='custom'
     for i in range(4):click(460,222+i*76)
     click(1020,222)
@@ -155,6 +357,7 @@ def verify(g):
         g.start()
         for chapter in range(5):
             assert g.chapter==chapter and g.n.aggression==CAMPAIGN[chapter]
+            assert g.n.door==door.NIGHTS[chapter]
             g.n.rng.seed(12+level)
             play_night(g,dt,key,show)
             assert g.cfg['passed']==chapter+1
@@ -162,7 +365,7 @@ def verify(g):
     from bonus.checks import verify_bonus
     verify_bonus(g,key,click,show)
     g.select('menu')
-    click(162,573)
+    choose(5)
     assert not g.alive
 
 def play_night(g,dt,key,show):
@@ -175,18 +378,27 @@ def play_night(g,dt,key,show):
             if delay>0:delay-=dt
             elif not g.travel:
                 if g.place==ROOM:
-                    danger=[i for i in ORDER if n.ready(i)]
+                    danger=[i for i in ORDER if n.ready(i) and (i!=CLOSET or n.final_stage(i))]
+                    if not danger and n.ready(CLOSET):danger.append(CLOSET)
+                    if n.stage[HALL]>=2 and not danger:danger.append(HALL)
                     if danger:
-                        i=min(danger,key=lambda j:(-n.stage[j],n.due[j]))
+                        i=min(danger,key=lambda j:(not n.final_stage(j),n.due[j]))
                         key(pg.K_1+ORDER.index(i))
                         delay=.25
+                elif g.place==HALL and 0<n.stage[HALL]<LAST[HALL]:
+                    g.event(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=(640,360)))
+                    g.event(pg.event.Event(pg.MOUSEBUTTONUP,button=1,pos=(640,360)))
+                elif (g.place==CLOSET and not n.final_stage(CLOSET) and n.hold[CLOSET]<.1
+                      and (n.final_stage(HALL) or n.stage[BED]>=2 or n.ready(WINDOW))):
+                    # Leave a partly repelled opponent to deal with other threats.
+                    key(pg.K_SPACE,pg.KEYUP)
+                    key(pg.K_DOWN)
                 elif n.ready(g.place):
                     if g.place==WINDOW:
-                        key(pg.K_SPACE)
-                        key(pg.K_SPACE,pg.KEYUP)
-                        delay=.15
-                    elif not g.held:key(pg.K_SPACE)
+                        if not g.torch:g.event(pg.event.Event(pg.MOUSEBUTTONDOWN,button=1,pos=(780,410)))
+                    elif not (g.held or g.cabinet_shut):key(pg.K_SPACE)
                 else:
+                    if g.torch:g.event(pg.event.Event(pg.MOUSEBUTTONUP,button=1,pos=(780,410)))
                     key(pg.K_SPACE,pg.KEYUP)
                     key(pg.K_DOWN)
                     delay=.12
