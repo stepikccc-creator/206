@@ -40,6 +40,13 @@ def briefing(g):
 
 class Session:
     cabinets=(CLOSET,RIGHT)
+    room_markers=((310,235,WINDOW),(815,276,CLOSET),(1094,277,HALL),
+                  (145,599,BED),(1200,315,RIGHT),(365,599,OWN),(1050,571,DYUHA))
+
+    def draw_markers(self,target):
+        if self.place==ROOM:
+            for x,y,place in self.room_markers:
+                self.game.marker(x,y,target==place)
     def __init__(self,game,root,loadpic,paint):
         self.game=game
         self.s=game.s
@@ -49,6 +56,29 @@ class Session:
         self.static=game.static
         self.rush=Rush(self.s)
         self.encounters=Encounters(game,root,loadpic)
+        self.window_mask=None
+
+    def dev_window(self):
+        g=self.game
+        frames=g.frames[WINDOW]
+        self.s.blit(frames[0],(0,0))
+        if not g.torch or not self.n.stage[WINDOW]:return
+        # The standard torch leaves ambient light outside its beam.
+        # Blend the occupied window into the empty one only inside the beam.
+        if self.window_mask is None:
+            mask=pg.Surface((96,96),pg.SRCALPHA)
+            for r in range(48,23,-1):
+                pg.draw.circle(mask,(255,255,255,round(255*(48-r)/24)),(48,48),r)
+            self.window_mask=pg.transform.smoothscale(mask,(960,540))
+            self.window_patch=pg.Surface((960,540),pg.SRCALPHA)
+        x,y=g.torch_center()
+        area=self.window_mask.get_rect(center=(x,y))
+        pane=area.clip((655,0,390,665))
+        if not pane:return
+        self.window_patch.fill((0,0,0,0))
+        self.window_patch.blit(frames[self.n.stage[WINDOW]],(pane.x-area.x,pane.y-area.y),pane)
+        self.window_patch.blit(self.window_mask,(0,0),special_flags=pg.BLEND_RGBA_MULT)
+        self.s.blit(self.window_patch,area)
 
     def start(self):
         self.n=Night(self.cfg['level'],aggression=CAMPAIGN)
@@ -138,7 +168,10 @@ class Session:
                     self.buzz=.45
                     self.audio.fx('static')
                 else:self.audio.fx(('rustle','wood','step')[i],pan,.56)
-            elif sound:self.audio.fx(sound,pan,.9)
+            elif sound:
+                if self.game.dev and i==WINDOW and sound=='creak':
+                    sound='window_hinge'
+                self.audio.fx(sound,pan,.9)
         n.events.clear()
 
     def render(self):
@@ -163,6 +196,7 @@ class Session:
             else:
                 s.blit(self.game.unlit_hall,(0,0))
                 return
+        elif p==WINDOW and self.game.dev:self.dev_window()
         else:s.blit(self.game.frames[p][n.stage[p]],(0,0))
         if p==WINDOW:return self.game.torch_view()
         # Torch tracks the mouse, with light falloff outside the cone.
