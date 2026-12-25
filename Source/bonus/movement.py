@@ -1,7 +1,7 @@
 """First-person rush between viewpoints. No additional runtime dependencies."""
 import math
 import pygame as pg
-from .night import ROOM, WINDOW, HALL, BED, CLOSET, RIGHT, OWN, DYUHA, CEILING, HIDE, SPOTS
+from .night import ROOM, WINDOW, HALL, BED, CLOSET, RIGHT, OWN, DYUHA, CEILING, SPOTS
 
 
 def ease(v):
@@ -11,14 +11,14 @@ def ease(v):
 
 class Rush:
     # Lateral direction of each location, seen from the starting point.
-    direction={ROOM:0., WINDOW:-1., CLOSET:.23, HALL:.9, BED:.7,
-               RIGHT:1., OWN:-.2, DYUHA:.82, CEILING:0., HIDE:1.}
+    direction={ROOM:0., WINDOW:-1., CLOSET:.23, HALL:.9, BED:-.7,
+               RIGHT:1., OWN:-.2, DYUHA:.82, CEILING:0.}
 
     def __init__(self,screen):
         self.frame=pg.Surface(screen.get_size()).convert(32)
 
     def start(self,origin,target,audio):
-        if CEILING in (origin,target) or HIDE in (origin,target):
+        if CEILING in (origin,target):
             self.duration,self.steps=.32,0
         elif origin in SPOTS and target in SPOTS:
             self.duration,self.steps=.36,2

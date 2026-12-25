@@ -2,12 +2,12 @@
 import math
 import pygame as pg
 from .movement import ease
-from .night import CLOSET, HALL, WINDOW, RIGHT, OWN, DYUHA, CEILING, HIDE, HOLD, INSPECTION, AIR
+from .night import CLOSET, WINDOW, RIGHT, OWN, DYUHA, CEILING, HOLD, INSPECTION
 
 
 class Encounters:
     def __init__(self,g,root,loadpic):
-        self.views=dict(zip((CEILING,DYUHA,OWN,HIDE),loadpic('bonus/corners',2,2)))
+        self.views=dict(zip((CEILING,DYUHA,OWN),loadpic('bonus/corners',2,2)))
         atlas=pg.image.load(root/'art'/'bonus'/'encounter.png').convert_alpha()
         w,h=atlas.width//2,atlas.height//2
         def cut(i):
@@ -24,8 +24,6 @@ class Encounters:
         shadow.blit(pg.transform.smoothscale(black,(192,252)),(14,14))
         self.shadow=pg.transform.gaussian_blur(shadow,5)
         self.shadow.set_alpha(210)
-        self.runner=[self.stride(j*math.tau/16) for j in range(16)]
-        self.reverse=[pg.transform.flip(frame,True,False) for frame in self.runner]
         empty=loadpic('bonus/empty')[0]
         self.cabinets={CLOSET:(empty,g.frames[CLOSET][3]),RIGHT:[]}
         for pic in self.cabinets[CLOSET]:
@@ -69,43 +67,6 @@ class Encounters:
             g.s.blit(view,(0,0))
         return amount
 
-    @staticmethod
-    def stride(phase):
-        # Side-on shadow. Opposing arm/leg cycles, bent knees and lifted heels.
-        frame=pg.Surface((320,440),pg.SRCALPHA)
-        ink=(0,0,0,247)
-        def limb(a,b,r):
-            pg.draw.line(frame,ink,a,b,2*r)
-            for pt in (a,b):pg.draw.circle(frame,ink,pt,r)
-        hip=(144,221)
-        pg.draw.polygon(frame,ink,[(143,94),(194,87),(205,124),(174,219),
-                                  (158,242),(108,228),(128,150)])
-        limb((175,110),(189,66),19)
-        pg.draw.ellipse(frame,ink,(161,22,63,77))
-        for sign in (-1,1):
-            swing=sign*math.sin(phase)
-            lift=sign*math.cos(phase)
-            knee=(round(154+64*swing),round(302-31*swing))
-            foot=(round(knee[0]-29-42*lift),round(knee[1]+77-39*lift))
-            limb(hip,knee,22)
-            limb(knee,foot,14)
-            limb(foot,(foot[0]+30,foot[1]+7),11)
-            elbow=(round(155-60*swing),round(167+11*swing))
-            limb((171,111),elbow,15)
-            limb(elbow,(elbow[0]+51,round(elbow[1]-24+43*swing)),11)
-        return pg.transform.gaussian_blur(frame,5)
-
-    def crossing(self,s,t):
-        old=s.get_clip()
-        s.set_clip((553,0,189,720))
-        phase=t*3.35
-        x=648+380*math.sin(phase)
-        y=310+12*math.cos(t*32)
-        cycle=self.runner if math.cos(phase)>0 else self.reverse
-        frame=cycle[int(t*40)%len(cycle)]
-        s.blit(frame,frame.get_rect(center=(round(x),round(y))))
-        s.set_clip(old)
-
     def vapour(self,s,x,y,t,scale):
         mist=pg.Surface((180,146),pg.SRCALPHA)
         for i in range(3):
@@ -129,11 +90,6 @@ class Encounters:
                 figure=pg.transform.rotozoom(self.shadow,8*math.sin(t*8),1.45+approach*1.24)
                 pos=(round(-200+835*approach),round(860+20*math.sin(t*15)))
                 s.blit(figure,figure.get_rect(midbottom=pos))
-            return
-        if p==HIDE:
-            if n.inside==HALL:
-                self.crossing(s,n.time-n.check_at)
-            s.fill((255,255,round(135+120*n.air/AIR)),special_flags=pg.BLEND_RGB_MULT)
             return
         found=n.ready(p)
         if p in (CLOSET,RIGHT):
